@@ -1,65 +1,66 @@
 from mcp.server.fastmcp import FastMCP
-from typing import List
+from snowflake_client import SnowflakeClient
+from logger_config import logger
 
-## csv files connect
-## try with complext data
-
-
-# In-memory mock database with 20 leave days to start
-employee_leaves = {
-    "E001": {"balance": 18, "history": ["2024-12-25", "2025-01-01"]},
-    "E002": {"balance": 20, "history": []}
-}
+logger.info("Starting Leave Manager MCP Server")
 
 # Create MCP server
-mcp = FastMCP("LeaveManager")
+mcp = FastMCP("leave-manager")
 
-# Tool: Check Leave Balance
-@mcp.tool()
-def get_leave_balance(employee_id: str) -> str:
-    """Check how many leave days are left for the employee"""
-    data = employee_leaves.get(employee_id)
-    if data:
-        return f"{employee_id} has {data['balance']} leave days remaining."
-    return "Employee ID not found."
+# Initialize DB client
+# db = SnowflakeClient()
+db = None
 
-# Tool: Apply for Leave with specific dates
+def get_db():
+    global db
+    if db is None:
+        db = SnowflakeClient()
+    return db
+
+
+# ==========================
+# MCP TOOLS
+# ==========================
+
+# Tool: Retrieve employee basic information
 @mcp.tool()
-def apply_leave(employee_id: str, leave_dates: List[str]) -> str:
+def get_employee(employee_id: int) -> dict:
     """
-    Apply leave for specific dates (e.g., ["2025-04-17", "2025-05-01"])
+    Fetch employee basic details.
+
+    Args:
+        employee_id (int): Employee ID
+
+    Returns:
+        dict: Employee info
     """
-    if employee_id not in employee_leaves:
-        return "Employee ID not found."
+    return db.fetch_employee(employee_id)
 
-    requested_days = len(leave_dates)
-    available_balance = employee_leaves[employee_id]["balance"]
-
-    if available_balance < requested_days:
-        return f"Insufficient leave balance. You requested {requested_days} day(s) but have only {available_balance}."
-
-    # Deduct balance and add to history
-    employee_leaves[employee_id]["balance"] -= requested_days
-    employee_leaves[employee_id]["history"].extend(leave_dates)
-
-    return f"Leave applied for {requested_days} day(s). Remaining balance: {employee_leaves[employee_id]['balance']}."
-
-
-# Resource: Leave history
+# Tool: Get leave balance for an employee
 @mcp.tool()
-def get_leave_history(employee_id: str) -> str:
-    """Get leave history for the employee"""
-    data = employee_leaves.get(employee_id)
-    if data:
-        history = ', '.join(data['history']) if data['history'] else "No leaves taken."
-        return f"Leave history for {employee_id}: {history}"
-    return "Employee ID not found."
+def get_leave_balance(employee_id: int) -> list:
+    """
+    Fetch leave balances for an employee.
+    """
+    db = get_db()
+    return db.fetch_leave_balance(employee_id)
 
-# Resource: Greeting
-@mcp.resource("greeting://{name}")
-def get_greeting(name: str) -> str:
-    """Get a personalized greeting"""
-    return f"Hello, {name}! How can I assist you with leave management today?"
+# Tool:- Get leave_history for an employee
+@mcp.tool()
+def get_leave_history(employee_id: int) -> list:
+    """
+    Fetch complete leave history for an employee.
+    """
+    return db.fetch_leave_history(employee_id)
+
+@mcp.tool()
+def health_check() -> str:
+    """Verify MCP server is running"""
+    return "leave-manager is running"
+
+# ==========================
+# START SERVER
+# ==========================
 
 if __name__ == "__main__":
     mcp.run()
